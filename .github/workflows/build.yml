@@ -29,14 +29,27 @@ jobs:
     outputs:
       pom: ${{ steps.read.outputs.pom }}        # e.g. 4.14.0-0
       opencv: ${{ steps.read.outputs.opencv }}  # e.g. 4.14.0
+      # GitHub often has no Apple-silicon runner. Only building that library needs one: when it is
+      # already in the cache, an Intel Mac fetches it.
+      mac_arm_runner: ${{ steps.mac_arm.outputs.cache-hit == 'true' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - uses: actions/checkout@v7
       - id: read
         run: |
           # Read straight from the file: asking Maven means downloading a plugin, which can fail.
           pom=$(python3 -c "import xml.etree.ElementTree as ET; print(ET.parse('pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version'))")
+          # x.y.z-s: OpenCV x.y.z, build s of this package. A release tag has to name that same version.
+          [[ $pom =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]] || { echo "::error::The version in pom.xml is '$pom', expected x.y.z-s"; exit 1; }
+          [[ $GITHUB_REF != refs/tags/* || $GITHUB_REF_NAME == "v$pom" ]] || { echo "::error::The tag $GITHUB_REF_NAME is not v$pom, the version in pom.xml"; exit 1; }
           echo "pom=$pom" >> "$GITHUB_OUTPUT"
           echo "opencv=${pom%-*}" >> "$GITHUB_OUTPUT"
+      # Only looks whether the cache entry exists. The key has to be the one build_mac uses for ARMv8.
+      - uses: actions/cache/restore@v6
+        id: mac_arm
+        with:
+          path: out
+          key: native-v1-osx-ARMv8-${{ steps.read.outputs.opencv }}-${{ hashFiles('ci/build-opencv.sh') }}
+          lookup-only: true
 
   # Each library is built inside the oldest Ubuntu it has to load on, the same Ubuntu versions
   # the 4.9.0-0 libraries were built on, so the glibc it needs does not move.
@@ -81,7 +94,7 @@ jobs:
       matrix:
         include:
           - { arch: x86_64, runner: macos-15-intel }
-          - { arch: ARMv8,  runner: macos-15, cmake_args: '-D CMAKE_APPLE_SILICON_PROCESSOR=arm64 -D CMAKE_CXX_STANDARD=17' }
+          - { arch: ARMv8,  runner: '${{ needs.version.outputs.mac_arm_runner }}', cmake_args: '-D CMAKE_APPLE_SILICON_PROCESSOR=arm64 -D CMAKE_CXX_STANDARD=17' }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -100,6 +113,8 @@ jobs:
       - name: Build OpenCV
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
+          # The Intel Mac that stands in for an Apple-silicon runner can fetch that library, not build it.
+          [ "${{ matrix.arch }}" != ARMv8 ] || [ "$(uname -m)" = arm64 ] || { echo "::error::The Apple-silicon library is not in the cache after all: re-run all jobs"; exit 1; }
           command -v ant || brew install ant
           ci/build-opencv.sh ${{ needs.version.outputs.opencv }} out \
             -D CMAKE_OSX_DEPLOYMENT_TARGET=11.0 ${{ matrix.cmake_args }}
@@ -157,13 +172,16 @@ jobs:
           path: baseline.jar
           retention-days: 1
 
-  # Loads the jar on every supported platform and checks the library was built like the published one.
+  # Loads the jar on each platform below and checks the library was built like the published one.
   test:
     needs: [version, build_dist]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025]
+        # shortcut: macos-15 (Apple silicon) is left out, so that library is built but never loaded here.
+        # GitHub often has no such runner and cancels a job that waits 15 minutes, which fails the run.
+        # Put macos-15 back into this list when those runners are reliable again.
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, windows-2025]
         java: [11, 17, 21, 25]
         jdk_arch: [default]
         include:
@@ -209,7 +227,8 @@ jobs:
               apt-get install -q -y --no-install-recommends openjdk-11-jdk-headless
               ci/smoke-test.sh opencv-${{ needs.version.outputs.pom }}.jar ${{ needs.version.outputs.opencv }} baseline.jar'
 
-  # Pushing a tag such as v4.14.0-0 attaches the tested jars to a GitHub release.
+  # Pushing the tag v<version in pom.xml> uploads the tested jars to the Maven Central Portal, where
+  # publishing them is one click, and attaches them to a GitHub release.
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [test, test_oldest_linux]
@@ -217,9 +236,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: dist
-      - run: gh release create "$GITHUB_REF_NAME" opencv-*.jar --repo "$GITHUB_REPOSITORY" --generate-notes
+          path: dist
+      # First, so that no GitHub release exists for a version Maven Central rejects.
+      - run: ci/publish-central.sh dist
+        env:
+          CENTRAL_TOKEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_TOKEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+      - run: gh release create "$GITHUB_REF_NAME" dist/opencv-*.jar --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

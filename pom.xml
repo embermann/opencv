@@ -5,12 +5,13 @@
   <modelVersion>4.0.0</modelVersion>
 
   <packaging>bundle</packaging>
-  <groupId>org.openpnp</groupId>
+  <groupId>io.github.embermann</groupId>
   <artifactId>opencv</artifactId>
-  <version>4.14.0-0</version>
-  <name>OpenPnP OpenCV</name>
+  <!-- x.y.z-s: OpenCV x.y.z, build s of this package. CI builds the OpenCV version named here. -->
+  <version>4.14.0-1</version>
+  <name>OpenCV for Java with native libraries</name>
   <description>OpenCV packaged with native libraries and loader for multiple platforms.</description>
-  <url>http://github.com/openpnp/opencv</url>
+  <url>https://github.com/embermann/opencv</url>
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -18,86 +19,58 @@
     <opencv.version.short>${parsedVersion.majorVersion}${parsedVersion.minorVersion}${parsedVersion.incrementalVersion}</opencv.version.short>
   </properties>
 
-  <profiles>
-    <profile>
-      <id>release-sign-artifacts</id>
-      <activation>
-        <property>
-          <name>gpg.sign</name>
-          <value>true</value>
-        </property>
-      </activation>
-      <build>
-        <plugins>
-          <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-gpg-plugin</artifactId>
-            <version>3.2.8</version>
-            <executions>
-              <execution>
-                <id>sign-artifacts</id>
-                <phase>verify</phase>
-                <goals>
-                  <goal>sign</goal>
-                </goals>
-                <configuration>
-                  <!-- Prevent gpg from using pinentry programs -->
-                  <gpgArguments>
-                    <arg>--pinentry-mode</arg>
-                    <arg>loopback</arg>
-                  </gpgArguments>
-                </configuration>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
-  </profiles>
-
   <licenses>
     <license>
-      <name>BSD License</name>
-      <url>http://github.com/Itseez/opencv/raw/master/LICENSE</url>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <comments>OpenCV, since its version 4.5.0: the org.opencv classes and the native libraries.</comments>
+    </license>
+    <license>
+      <name>BSD-3-Clause</name>
+      <url>https://github.com/embermann/opencv/blob/develop/LICENSE</url>
+      <comments>The loader, nu.pattern.</comments>
     </license>
   </licenses>
 
   <scm>
-    <url>http://github.com/openpnp/opencv</url>
-    <connection>scm:git:http://github.com/openpnp/opencv.git</connection>
-    <developerConnection>scm:git:http://github.com/openpnp/opencv.git</developerConnection>
+    <url>https://github.com/embermann/opencv</url>
+    <connection>scm:git:https://github.com/embermann/opencv.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/embermann/opencv.git</developerConnection>
   </scm>
 
   <issueManagement>
     <system>GitHub</system>
-    <url>http://github.com/openpnp/opencv/issues</url>
+    <url>https://github.com/embermann/opencv/issues</url>
   </issueManagement>
 
   <developers>
     <developer>
-      <id>vonnieda</id>
-      <name>Jason von Nieda</name>
-      <email>jason@vonnieda.org</email>
-      <organization>OpenPnP</organization>
-      <organizationUrl>http://openpnp.org</organizationUrl>
+      <id>embermann</id>
+      <name>embermann</name>
+      <url>https://github.com/embermann</url>
       <roles>
         <role>maintainer</role>
       </roles>
-    </developer>
-    <developer>
-      <id>michaelahlers</id>
-      <name>Michael Ahlers</name>
-      <email>michael.ahlers@pattern.nu</email>
-      <organization>Pattern</organization>
-      <organizationUrl>http://pattern.nu</organizationUrl>
-      <roles>
-        <role>maintainer</role>
-      </roles>
-      <!--<properties>
-        <picUrl>http://pattern.nu/images/team/michael.ahlers.png</picUrl>
-      </properties>-->
     </developer>
   </developers>
+
+  <!-- Maintainers of the packages this one continues: nu.pattern:opencv and org.openpnp:opencv. -->
+  <contributors>
+    <contributor>
+      <name>Jason von Nieda</name>
+      <organization>OpenPnP</organization>
+      <roles>
+        <role>former maintainer</role>
+      </roles>
+    </contributor>
+    <contributor>
+      <name>Michael Ahlers</name>
+      <organization>Pattern</organization>
+      <roles>
+        <role>original author</role>
+      </roles>
+    </contributor>
+  </contributors>
 
   <build>
     <plugins>
