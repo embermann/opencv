@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compares a newly built jar with the last published one and fails on anything that would break
 # people who already use the package:
-#   linkage - a Linux library needs more shared libraries or a newer glibc than before,
-#             or a macOS library needs a newer macOS
+#   linkage - a Linux library needs more shared libraries, a newer glibc or a newer libstdc++
+#             than before, or a macOS library needs a newer macOS
 #   JNI     - a native method in the jar has no exported function in one of the bundled libraries
 #             (the Windows libraries come from OpenCV's own build, not from ours)
 #   API     - a public class or member is gone; known exceptions go in the allowlist, one line each,
@@ -51,7 +51,8 @@ exports() {
 }
 
 needed()    { llvm-readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort; }
-max_glibc() { llvm-readelf -V "$1" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1; }
+# Newest symbol version of glibc (GLIBC) or libstdc++ (GLIBCXX) that a library asks for.
+max_version() { llvm-readelf -V "$2" | { grep -oE "$1_[0-9.]+" || true; } | sort -uV | tail -1; }
 # awk reads to the end on purpose: exiting early would kill llvm-objdump with SIGPIPE and fail the script.
 min_macos() { llvm-objdump --macho --private-headers "$1" | awk '$1 == "minos" && !seen++ { print $2 }'; }
 newer()     { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
@@ -69,9 +70,11 @@ for platform in $(cd "$work/old/nu/pattern/opencv" && find . -mindepth 2 -maxdep
     linux/*)
       extra=$(comm -13 <(needed "$old_lib") <(needed "$new_lib") | tr '\n' ' ')
       [ -z "$extra" ] || fail "$platform: links against additional libraries: $extra"
-      old=$(max_glibc "$old_lib"); new=$(max_glibc "$new_lib")
-      ! newer "$new" "$old" || fail "$platform: needs $new, the baseline needed $old"
-      echo "$platform: $new (baseline $old)"
+      for runtime in GLIBC GLIBCXX; do
+        old=$(max_version $runtime "$old_lib"); new=$(max_version $runtime "$new_lib")
+        ! newer "$new" "$old" || fail "$platform: needs $new, the baseline needed $old"
+        echo "$platform: $new (baseline $old)"
+      done
       ;;
     osx/*)
       old=$(min_macos "$old_lib"); new=$(min_macos "$new_lib")
