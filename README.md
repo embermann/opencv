@@ -86,7 +86,7 @@ GitHub Actions builds the native libraries, packages the jar and tests it on the
 
 The OpenCV version that gets built is taken from the version in `pom.xml`: `4.14.0-1` builds OpenCV 4.14.0.
 
-Every build is compared with `org.openpnp:opencv:4.9.0-0` (see [`ci/`](ci)). The build fails if a native library needs a newer glibc, libstdc++ or macOS than before, links against additional system libraries, lacks a function the Java classes call, was built without a module or codec it used to have, or if a public class or method has disappeared. Differences that were looked at and accepted are listed in `ci/api-allowlist.txt` and `ci/config-allowlist.txt`.
+Every build is compared with the previous release, `4.14.0-1` (see [`ci/`](ci)). The build fails if a native library needs a newer glibc, libstdc++ or macOS than before, links against additional system libraries, lacks a function the Java classes call, was built without a module or codec it used to have, or if a public class or method has disappeared. Differences that were looked at and accepted are listed in `ci/api-allowlist.txt` and `ci/config-allowlist.txt`.
 
 To release a version:
 

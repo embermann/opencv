@@ -5,10 +5,11 @@
 #             than before, or a macOS library needs a newer macOS
 #   JNI     - a native method in the jar has no exported function in one of the bundled libraries
 #             (the Windows libraries come from OpenCV's own build, not from ours)
-#   API     - a public class or member is gone; known exceptions go in the allowlist, one line each,
-#             exactly as this script prints them
+#   API     - a public class or member is gone
+# A difference that was looked at and accepted goes in the allowlist, one line each, exactly as
+# this script prints it (without "FAIL "). It is then reported, not failed.
 #
-# Usage: ci/compare-jars.sh <baseline jar> <new jar> [API allowlist]
+# Usage: ci/compare-jars.sh <baseline jar> <new jar> [allowlist]
 # Needs: unzip, javap, llvm-readelf, llvm-nm, llvm-objdump, llvm-readobj.
 set -euo pipefail
 
@@ -18,7 +19,11 @@ trap 'rm -rf "$work"' EXIT
 unzip -q "$1" -d "$work/old"
 unzip -q "$2" -d "$work/new"
 status=0
-fail() { echo "FAIL $*"; status=1; }
+fail() {
+  if grep -qxF -- "$*" "$allowlist"; then echo "ALLOWED $*"
+  else echo "FAIL $*"; status=1
+  fi
+}
 
 classes() { (cd "$1" && find org nu -name '*.class') | sed 's/\.class$//; s#/#.#g' | sort; }
 
@@ -91,5 +96,5 @@ done
 removed=$(comm -23 <(api "$work/old") <(api "$work/new") | grep -vxFf "$allowlist" || true)
 [ -z "$removed" ] || { fail "public API removed:"; echo "$removed"; }
 
-[ $status -ne 0 ] || echo "Linkage, JNI exports and public API match the baseline"
+[ $status -ne 0 ] || echo "No unaccepted difference from the baseline in linkage, JNI exports and public API"
 exit $status

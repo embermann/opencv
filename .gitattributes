@@ -1,2 +1,4 @@
-# Windows CI runs these with bash, which cannot read CRLF line endings.
+# Windows CI runs the scripts with bash, which cannot read CRLF line endings, and matches its
+# findings against the allowlists line by line.
 *.sh text eol=lf
+ci/*-allowlist.txt text eol=lf
