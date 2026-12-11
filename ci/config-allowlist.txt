@@ -2,3 +2,14 @@
 # accepted. One line each, exactly as ci/smoke-test.sh prints it after "FAIL ". The line starts
 # with the platform (uname -sm), so accepting a change on one platform does not accept it on another.
 # Lines starting with # are notes.
+
+# OpenCV 5 split calib3d into geometry, calib and stereo, renamed features2d to features and moved
+# ml to its contrib repository, which is not built here.
+Linux x86_64: module calib3d is no longer built
+Linux x86_64: module features2d is no longer built
+Linux x86_64: module ml is no longer built
+
+# OpenCV 5 no longer carries its own copy of OpenEXR and only uses one installed on the build
+# machine, which would then have to be installed on the user's machine as well. EXR images can no
+# longer be read or written. In 4.x that had to be switched on with OPENCV_IO_ENABLE_OPENEXR=1.
+Linux x86_64: OpenEXR: was 'build', now 'NO'

@@ -82,8 +82,8 @@ It's recommended developers using any JNI library read further:
 | OS | Architecture | Built for |
 |---|---|---|
 | Linux | x86_64 | glibc 2.29 or newer |
-| Linux | ARMv8 (arm64, aarch64) | glibc 2.31 or newer |
-| Linux | ARMv7 (arm) | glibc 2.31 or newer |
+| Linux | ARMv8 (arm64, aarch64) | glibc 2.29 or newer |
+| Linux | ARMv7 (arm) | glibc 2.29 or newer |
 | macOS | Intel | macOS 11 or newer |
 | macOS | Apple silicon (arm64) | macOS 11 or newer |
 | Windows | x86_64 | |

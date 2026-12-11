@@ -1,9 +1,16 @@
 # Differences between 4.14.0-1, the last release with OpenCV 4, and this build that were looked at
 # and accepted. One line each, exactly as ci/compare-jars.sh prints it (without "FAIL "). Lines
 # starting with # are notes.
-#
-# Everything below comes from OpenCV 5 itself, which moved and removed public API. The reasons are
-# in OpenCV's migration guide: https://github.com/opencv/opencv/wiki/OpenCV-4-to-5-migration
+
+# OpenCV 5 needs C++17 and CMake 3.13, so the Linux ARM libraries are built on Ubuntu 20.04 and no
+# longer on 18.04. They now need the glibc and libstdc++ that the x86_64 library already needed.
+linux/ARMv7: needs GLIBC_2.29, the baseline needed GLIBC_2.27
+linux/ARMv7: needs GLIBCXX_3.4.26, the baseline needed GLIBCXX_3.4.22
+linux/ARMv8: needs GLIBC_2.29, the baseline needed GLIBC_2.27
+linux/ARMv8: needs GLIBCXX_3.4.26, the baseline needed GLIBCXX_3.4.22
+
+# The rest is public API that OpenCV 5 moved or removed. The reasons are in OpenCV's migration
+# guide: https://github.com/opencv/opencv/wiki/OpenCV-4-to-5-migration
 
 # Classes that moved to another package (18). Each keeps its name.
 
