@@ -355,18 +355,20 @@ public class OpenCV {
    */
   private static Path extractNativeBinary(final OS os, final Arch arch) {
     final String location;
+    // The file name follows the OpenCV version, e.g. libopencv_java490.so, opencv_java490.dll.
+    final String library = System.mapLibraryName(Core.NATIVE_LIBRARY_NAME);
 
     switch (os) {
       case LINUX:
         switch (arch) {
           case X86_64:
-            location = "/nu/pattern/opencv/linux/x86_64/libopencv_java490.so";
+            location = "/nu/pattern/opencv/linux/x86_64/" + library;
             break;
           case ARMv7:
-            location = "/nu/pattern/opencv/linux/ARMv7/libopencv_java490.so";
+            location = "/nu/pattern/opencv/linux/ARMv7/" + library;
             break;
           case ARMv8:
-            location = "/nu/pattern/opencv/linux/ARMv8/libopencv_java490.so";
+            location = "/nu/pattern/opencv/linux/ARMv8/" + library;
             break;
           default:
             throw new UnsupportedPlatformException(os, arch);
@@ -375,10 +377,10 @@ public class OpenCV {
       case OSX:
         switch (arch) {
           case X86_64:
-            location = "/nu/pattern/opencv/osx/x86_64/libopencv_java490.dylib";
+            location = "/nu/pattern/opencv/osx/x86_64/" + library;
             break;
           case ARMv8:
-            location = "/nu/pattern/opencv/osx/ARMv8/libopencv_java490.dylib";
+            location = "/nu/pattern/opencv/osx/ARMv8/" + library;
             break;
           default:
             throw new UnsupportedPlatformException(os, arch);
@@ -387,10 +389,10 @@ public class OpenCV {
       case WINDOWS:
           switch (arch) {
             case X86_32:
-              location = "/nu/pattern/opencv/windows/x86_32/opencv_java490.dll";
+              location = "/nu/pattern/opencv/windows/x86_32/" + library;
               break;
             case X86_64:
-              location = "/nu/pattern/opencv/windows/x86_64/opencv_java490.dll";
+              location = "/nu/pattern/opencv/windows/x86_64/" + library;
               break;
             default:
               throw new UnsupportedPlatformException(os, arch);
