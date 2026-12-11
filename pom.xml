@@ -8,7 +8,7 @@
   <groupId>io.github.embermann</groupId>
   <artifactId>opencv</artifactId>
   <!-- x.y.z-s: OpenCV x.y.z, build s of this package. CI builds the OpenCV version named here. -->
-  <version>4.14.0-1</version>
+  <version>5.1.0-0</version>
   <name>OpenCV for Java with native libraries</name>
   <description>OpenCV packaged with native libraries and loader for multiple platforms.</description>
   <url>https://github.com/embermann/opencv</url>
