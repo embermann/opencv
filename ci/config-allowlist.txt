@@ -1,0 +1,7 @@
+# Differences in how a native library is built, compared with 4.9.0-0, that were looked at and
+# accepted. One line each, exactly as ci/smoke-test.sh prints it after "FAIL ". The line starts
+# with the platform (uname -sm), so accepting a change on one platform does not accept it on another.
+# Lines starting with # are notes.
+
+# OpenCV now assumes these instructions on Apple silicon. Every Apple-silicon Mac, from the M1 on, has them.
+Darwin arm64: CPU baseline: was 'NEON FP16', now 'NEON FP16 NEON_DOTPROD NEON_FP16'

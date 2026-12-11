@@ -1,567 +1,225 @@
-# https://github.com/marketplace/actions/run-on-architecture
-# https://github.com/openpnp/opencv/pull/56
-# https://docs.github.com/en/actions/reference/workflow-syntax-for-github-actions#jobsjob_idstrategymatrix
-# https://github.com/openpnp/opencv/actions
-# https://github.com/openpnp/opencv/pull/59/files
-# https://stackoverflow.com/questions/57498605/github-actions-share-workspace-artifacts-between-jobs?rq=1
-# https://github.com/actions/upload-artifact
-# https://github.com/actions/download-artifact
-
-# TODO
-# - maybe consider doing an arm64 test with run on?
-# - see if I can remove more hardcoded paths and such using the matrix variables.
+# Builds the native library for every platform, packages all of them into one jar, and compares
+# that jar with the last published release before it is offered for download.
+#
+# The OpenCV version comes from the version in pom.xml: 4.14.0-0 builds OpenCV 4.14.0.
 
 name: Build OpenPnP OpenCV Distribution
 
-on: 
+on:
   push:
+    branches: [develop, master]
+    tags: ['v*']
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The release every build is compared with.
+  BASELINE_JAR: https://repo1.maven.org/maven2/org/openpnp/opencv/4.9.0-0/opencv-4.9.0-0.jar
 
 jobs:
-  build_linux_arm: 
-    strategy:
-      matrix:
-        os: [ubuntu-22.04]
-        java: [8]
-
-    runs-on: ${{ matrix.os }}
-
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      pom: ${{ steps.read.outputs.pom }}        # e.g. 4.14.0-0
+      opencv: ${{ steps.read.outputs.opencv }}  # e.g. 4.14.0
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
-        with:
-          java-version: ${{ matrix.java }}
-
-      - name: Get Version Info
+      - uses: actions/checkout@v7
+      - id: read
         run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
+          # Read straight from the file: asking Maven means downloading a plugin, which can fail.
+          pom=$(python3 -c "import xml.etree.ElementTree as ET; print(ET.parse('pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version'))")
+          echo "pom=$pom" >> "$GITHUB_OUTPUT"
+          echo "opencv=${pom%-*}" >> "$GITHUB_OUTPUT"
 
-      - name: Build OpenCV on Arm
-        uses: uraimo/run-on-arch-action@v2.0.9
-        with:
-          arch: armv7
-          distro: ubuntu18.04
-          
-           # Not required, but speeds up builds
-          githubToken: ${{ github.token }}
-
-          # Create an artifacts directory
-          setup: |
-            mkdir -p "${PWD}/artifacts"
-
-          # Mount the artifacts directory as /artifacts in the container
-          # Also mount the checked out repo as /host_repo so we can do a test build.
-          dockerRunArgs: |
-            --volume "${PWD}/artifacts:/artifacts"
-            --volume "${PWD}:/host_repo"
-
-          run: |
-            apt-get update -q -y
-            apt-get install -q -y git wget cmake unzip build-essential default-jre default-jdk ant maven python3
-
-            # TODO: I'd like to get this path automatically somehow. I think it might be
-            # in /etc/environment but sourcing it didn't seem to work. Need to figure out
-            # where it would be after starting a new shell.
-            export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-armhf
-
-            wget https://github.com/opencv/opencv/archive/${{ env.OPENCV_VERSION }}.zip > /dev/null
-            unzip ${{ env.OPENCV_VERSION }} > /dev/null
-
-            cd opencv-${{ env.OPENCV_VERSION }}
-            mkdir build
-            cd build
-            cmake \
-              -D OPENCV_FORCE_3RDPARTY_BUILD=ON \
-              -D BUILD_JAVA=ON \
-              -D BUILD_FAT_JAVA_LIB=ON \
-              -D OPENCV_ENABLE_NONFREE=ON \
-              -D BUILD_SHARED_LIBS=OFF \
-              -D BUILD_PERF_TESTS=OFF \
-              -D BUILD_TESTS=OFF \
-              -D BUILD_EXAMPLES=OFF \
-              -D BUILD_DOCS=OFF \
-              -D BUILD_PACKAGE=OFF \
-              -D BUILD_opencv_python2=OFF \
-              -D BUILD_opencv_python3=OFF \
-              -D BUILD_opencv_apps=OFF \
-              -D BUILD_opencv_gapi=OFF \
-              -D CMAKE_BUILD_TYPE=RELEASE \
-              ..
-            make -j4
-
-            # Copy the build artifacts to the /artifacts directory, which will be
-            # used by the host to upload them.
-            mkdir -p /artifacts/bin
-            mkdir -p /artifacts/lib
-            cp bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar /artifacts/bin
-            cp lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so /artifacts/lib
-
-            # And also copy the build artifacts to the repo, so we can do a test build.
-            # Note that we use the repo checked out on the host so that we can use
-            # actions/checkout for the Git stuff, rather than having to mess with
-            # the authentication in this container.
-            cp bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar /host_repo/upstream
-            cp lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so /host_repo/src/main/resources/nu/pattern/opencv/linux/ARMv7
-
-            # Peform a test build in the host repo, which now contains all of the
-            # build artifacts.
-            cd /host_repo
-            mvn -B test
-
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v2
-        with: 
-          name: ubuntu-18.04-arm
-          path: |
-            artifacts/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar
-            artifacts/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so
-
-
-
-
-  build_linux_arm64: 
+  # Each library is built inside the oldest Ubuntu it has to load on, the same Ubuntu versions
+  # the 4.9.0-0 libraries were built on, so the glibc it needs does not move.
+  build_linux:
+    needs: version
     strategy:
-      matrix:
-        os: [ubuntu-22.04]
-        java: [15]
-
-    runs-on: ${{ matrix.os }}
-
+      fail-fast: false
+      matrix: &linux
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04,     platform: linux/amd64,  image: 'ubuntu:20.04' }
+          # KleidiCV (ARM64 acceleration, new since 4.9.0) needs CMake 3.16; Ubuntu 18.04 has 3.10.
+          - { arch: ARMv8,  runner: ubuntu-24.04-arm, platform: linux/arm64,  image: 'ubuntu:18.04', cmake_args: '-D WITH_KLEIDICV=OFF' }
+          # linux32 makes the 64-bit runner report a 32-bit ARM machine to CMake.
+          - { arch: ARMv7,  runner: ubuntu-24.04-arm, platform: linux/arm/v7, image: 'ubuntu:18.04', wrap: linux32 }
+    runs-on: ${{ matrix.runner }}
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
+      - uses: actions/checkout@v7
+      # shortcut: the key does not cover the packages or CMake arguments in this file, bump v1 when they change.
+      - uses: actions/cache@v6
+        id: cache
         with:
-          java-version: ${{ matrix.java }}
-
-      - name: Get Version Info
-        run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
-
-      - name: Build OpenCV on Arm64
-        uses: uraimo/run-on-arch-action@v2.0.9
-        with:
-          arch: aarch64
-          distro: ubuntu18.04
-          
-           # Not required, but speeds up builds
-          githubToken: ${{ github.token }}
-
-          # Create an artifacts directory
-          setup: |
-            mkdir -p "${PWD}/artifacts"
-
-          # Mount the artifacts directory as /artifacts in the container
-          # Also mount the checked out repo as /host_repo so we can do a test build.
-          dockerRunArgs: |
-            --volume "${PWD}/artifacts:/artifacts"
-            --volume "${PWD}:/host_repo"
-
-          run: |
-            apt-get update -q -y
-            apt-get install -q -y git wget cmake unzip build-essential default-jre default-jdk ant maven python3
-
-            # TODO: I'd like to get this path automatically somehow. I think it might be
-            # in /etc/environment but sourcing it didn't seem to work. Need to figure out
-            # where it would be after starting a new shell.
-            export JAVA_HOME=/usr/lib/jvm/java-11-openjdk-arm64
-
-            wget https://github.com/opencv/opencv/archive/${{ env.OPENCV_VERSION }}.zip > /dev/null
-            unzip ${{ env.OPENCV_VERSION }} > /dev/null
-
-            cd opencv-${{ env.OPENCV_VERSION }}
-            mkdir build
-            cd build
-            cmake \
-              -D OPENCV_FORCE_3RDPARTY_BUILD=ON \
-              -D BUILD_JAVA=ON \
-              -D BUILD_FAT_JAVA_LIB=ON \
-              -D OPENCV_ENABLE_NONFREE=ON \
-              -D BUILD_SHARED_LIBS=OFF \
-              -D BUILD_PERF_TESTS=OFF \
-              -D BUILD_TESTS=OFF \
-              -D BUILD_EXAMPLES=OFF \
-              -D BUILD_DOCS=OFF \
-              -D BUILD_PACKAGE=OFF \
-              -D BUILD_opencv_python2=OFF \
-              -D BUILD_opencv_python3=OFF \
-              -D BUILD_opencv_apps=OFF \
-              -D BUILD_opencv_gapi=OFF \
-              -D CMAKE_BUILD_TYPE=RELEASE \
-              ..
-            make -j4
-
-            # Copy the build artifacts to the /artifacts directory, which will be
-            # used by the host to upload them.
-            mkdir -p /artifacts/bin
-            mkdir -p /artifacts/lib
-            cp bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar /artifacts/bin
-            cp lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so /artifacts/lib
-
-            # And also copy the build artifacts to the repo, so we can do a test build.
-            # Note that we use the repo checked out on the host so that we can use
-            # actions/checkout for the Git stuff, rather than having to mess with
-            # the authentication in this container.
-            cp bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar /host_repo/upstream
-            cp lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so /host_repo/src/main/resources/nu/pattern/opencv/linux/ARMv8
-
-            # Peform a test build in the host repo, which now contains all of the
-            # build artifacts.
-            cd /host_repo
-            mvn -B test
-
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v2
-        with: 
-          name: ubuntu-18.04-arm64
-          path: |
-            artifacts/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar
-            artifacts/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so
-
-
-
-
-  # Build native libraries for Linux and Mac. Uploads the libraries
-  # as artifacts which are used in subsequent jobs.
-  build_mac_linux_x64:
-    strategy:
-      matrix:
-        os: [ubuntu-20.04, macos-11]
-        java: [8]
-
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
-        with:
-          java-version: ${{ matrix.java }}
-
-      - name: Get Version Info
-        run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
-
+          path: out
+          key: native-v1-linux-${{ matrix.arch }}-${{ matrix.image }}-${{ needs.version.outputs.opencv }}-${{ hashFiles('ci/build-opencv.sh') }}
       - name: Build OpenCV
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          wget https://github.com/opencv/opencv/archive/${{ env.OPENCV_VERSION }}.zip > /dev/null
-          unzip ${{ env.OPENCV_VERSION }} > /dev/null
-          cd opencv-${{ env.OPENCV_VERSION }}
-          mkdir build
-          cd build
-          cmake \
-            -D OPENCV_FORCE_3RDPARTY_BUILD=ON \
-            -D BUILD_JAVA=ON \
-            -D BUILD_FAT_JAVA_LIB=ON \
-            -D OPENCV_ENABLE_NONFREE=ON \
-            -D BUILD_SHARED_LIBS=OFF \
-            -D BUILD_PERF_TESTS=OFF \
-            -D BUILD_TESTS=OFF \
-            -D BUILD_EXAMPLES=OFF \
-            -D BUILD_DOCS=OFF \
-            -D BUILD_PACKAGE=OFF \
-            -D BUILD_opencv_python2=OFF \
-            -D BUILD_opencv_python3=OFF \
-            -D BUILD_opencv_apps=OFF \
-            -D BUILD_opencv_gapi=OFF \
-            -D CMAKE_BUILD_TYPE=RELEASE \
-            ..
-          make -j8
-
-      - name: Copy Libraries
-        run: |
-          cp opencv-${{ env.OPENCV_VERSION }}/build/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar upstream || :
-          cp opencv-${{ env.OPENCV_VERSION }}/build/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/x86_64 || :
-          cp opencv-${{ env.OPENCV_VERSION }}/build/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib src/main/resources/nu/pattern/opencv/osx/x86_64 || :
-
-      - name: Build with Maven
-        run: mvn -B test
-
-      - name: Upload Libraries
-        uses: actions/upload-artifact@v2
-        with: 
-          name: ${{ matrix.os }}
-          path: |
-            opencv-${{ env.OPENCV_VERSION }}/build/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar
-            opencv-${{ env.OPENCV_VERSION }}/build/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so
-            opencv-${{ env.OPENCV_VERSION }}/build/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib
-
-
-
-
-  # Build Apple Silicon Mac native binary.
-  # See https://cmake.org/cmake/help/v3.23/variable/CMAKE_APPLE_SILICON_PROCESSOR.html
-  build_mac_aarch64:
-    strategy:
-      matrix:
-        java: [18]
-    runs-on: [macos-13-xlarge]
-
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v3
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/repo" -w /repo -e DEBIAN_FRONTEND=noninteractive \
+            ${{ matrix.image }} ${{ matrix.wrap }} bash -euxc '
+              apt-get update -q
+              apt-get install -q -y --no-install-recommends build-essential cmake curl ca-certificates ant python3 default-jdk
+              ci/build-opencv.sh ${{ needs.version.outputs.opencv }} out ${{ matrix.cmake_args }}'
+      - uses: actions/upload-artifact@v7
         with:
-          distribution: 'temurin'
-          architecture: aarch64
-          java-version: ${{ matrix.java }}
+          name: native-linux-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error
 
-      - name: Get Version Info
-        run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
-
+  build_mac:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: macos-15-intel }
+          - { arch: ARMv8,  runner: macos-15, cmake_args: '-D CMAKE_APPLE_SILICON_PROCESSOR=arm64 -D CMAKE_CXX_STANDARD=17' }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: out
+          key: native-v1-osx-${{ matrix.arch }}-${{ needs.version.outputs.opencv }}-${{ hashFiles('ci/build-opencv.sh') }}
+      - uses: actions/setup-java@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 11
+      # Without a deployment target the library would only load on the runner's macOS or newer.
+      # The 4.9.0-0 libraries need macOS 11.7 (Intel) and 13.0 (Apple silicon): do not go above those.
       - name: Build OpenCV
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          wget https://github.com/opencv/opencv/archive/${{ env.OPENCV_VERSION }}.zip > /dev/null
-          unzip ${{ env.OPENCV_VERSION }} > /dev/null
-          cd opencv-${{ env.OPENCV_VERSION }}
-          mkdir build
-          cd build
-          cmake \
-            -D OPENCV_FORCE_3RDPARTY_BUILD=ON \
-            -D BUILD_JAVA=ON \
-            -D BUILD_FAT_JAVA_LIB=ON \
-            -D OPENCV_ENABLE_NONFREE=ON \
-            -D BUILD_SHARED_LIBS=OFF \
-            -D BUILD_PERF_TESTS=OFF \
-            -D BUILD_TESTS=OFF \
-            -D BUILD_EXAMPLES=OFF \
-            -D BUILD_DOCS=OFF \
-            -D BUILD_PACKAGE=OFF \
-            -D BUILD_opencv_python2=OFF \
-            -D BUILD_opencv_python3=OFF \
-            -D BUILD_opencv_apps=OFF \
-            -D BUILD_opencv_gapi=OFF \
-            -D CMAKE_BUILD_TYPE=RELEASE \
-            -D CMAKE_APPLE_SILICON_PROCESSOR=arm64 \
-            -D CMAKE_CXX_STANDARD=17 \
-            ..
-          make -j8
-
-      - name: Copy Libraries
-        run: |
-          cp opencv-${{ env.OPENCV_VERSION }}/build/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar upstream || :
-          cp opencv-${{ env.OPENCV_VERSION }}/build/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib src/main/resources/nu/pattern/opencv/osx/ARMv8 || :
-
-      - name: Build with Maven
-        run: mvn -B test
-
-      - name: Upload Libraries
-        uses: actions/upload-artifact@v2
-        with: 
-          name: macos-aarch64
-          path: |
-            opencv-${{ env.OPENCV_VERSION }}/build/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar
-            opencv-${{ env.OPENCV_VERSION }}/build/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib
-
-
-
-
-  # Downloads the Windows distribution from OpenCV, extracts it and uploads
-  # the native libraries as artifacts for use by subsequent jobs. This is
-  # in leiu of building the native libraries on Windows.
-  build_windows:
-    strategy:
-      matrix:
-        os: [ubuntu-20.04]
-        java: [15]
-
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
+          command -v ant || brew install ant
+          ci/build-opencv.sh ${{ needs.version.outputs.opencv }} out \
+            -D CMAKE_OSX_DEPLOYMENT_TARGET=11.0 ${{ matrix.cmake_args }}
+      - uses: actions/upload-artifact@v7
         with:
-          java-version: ${{ matrix.java }}
+          name: native-osx-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error
 
-      - name: Get Version Info
-        run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
-
-      - name: Download Windows Distribution
-        run: wget -O opencv-${{ env.OPENCV_VERSION }}.exe https://github.com/opencv/opencv/releases/download/${{ env.OPENCV_VERSION }}/opencv-${{ env.OPENCV_VERSION }}-windows.exe
-
-      - name: Extract Windows Distribution
-        run: 7z x opencv-${{ env.OPENCV_VERSION }}.exe
-          
-      - name: Upload Libraries
-        uses: actions/upload-artifact@v2
-        with: 
-          name: windows-2016
-          path: opencv/build/java
-
-
-
-
-  # Download and combine the artifacts from the above jobs and build the
-  # distribution jar. Uploads it as an artifact for subsequent steps.
   build_dist:
-    needs: [build_mac_aarch64, build_linux_arm, build_linux_arm64, build_mac_linux_x64, build_windows]
-
-    strategy:
-      matrix:
-        os: [ubuntu-20.04]
-        java: [8]
-
-    runs-on: ${{ matrix.os }}
-
+    needs: [version, build_linux, build_mac]
+    runs-on: ubuntu-24.04
+    env:
+      OPENCV: ${{ needs.version.outputs.opencv }}
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
-          java-version: ${{ matrix.java }}
-
-      - name: Get Version Info
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: natives
+      - name: Put the libraries where the loader looks for them
         run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
+          resources=src/main/resources/nu/pattern/opencv
+          for dir in natives/native-*; do
+            platform=${dir#natives/native-}   # e.g. linux-x86_64
+            cp "$dir"/libopencv_java* "$resources/${platform%%-*}/${platform#*-}/"
+          done
+          cp natives/native-linux-x86_64/opencv-*.jar upstream/
 
-      - name: Download Libraries
-        uses: actions/download-artifact@v2
-
-      - name: Copy Binaries
+          # The Windows libraries are not built here: they come from OpenCV's own release, as before.
+          curl -fsSL -o "$RUNNER_TEMP/opencv.exe" "https://github.com/opencv/opencv/releases/download/$OPENCV/opencv-$OPENCV-windows.exe"
+          7z x -y -o"$RUNNER_TEMP" "$RUNNER_TEMP/opencv.exe" 'opencv/build/java/x64/*.dll' 'opencv/build/java/x86/*.dll' > /dev/null
+          cp "$RUNNER_TEMP"/opencv/build/java/x64/*.dll "$resources/windows/x86_64/"
+          cp "$RUNNER_TEMP"/opencv/build/java/x86/*.dll "$resources/windows/x86_32/"
+      - run: mvn -B verify
+      - name: Compare with the published release
         run: |
-          cp macos-11/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar upstream
-          cp macos-11/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib src/main/resources/nu/pattern/opencv/osx/x86_64
-          cp macos-aarch64/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib src/main/resources/nu/pattern/opencv/osx/ARMv8
-          cp ubuntu-20.04/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/x86_64
-          cp ubuntu-18.04-arm/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/ARMv7
-          cp ubuntu-18.04-arm64/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/ARMv8
-          cp windows-2016/x86/opencv_java${{ env.OPENCV_VERSION_SHORT }}.dll src/main/resources/nu/pattern/opencv/windows/x86_32
-          cp windows-2016/x64/opencv_java${{ env.OPENCV_VERSION_SHORT }}.dll src/main/resources/nu/pattern/opencv/windows/x86_64
-
-      - name: Build with Maven
-        run: mvn -B install
-
-      - name: Upload Distribution
-        uses: actions/upload-artifact@v2
-        with: 
+          sudo apt-get update -q
+          sudo apt-get install -q -y llvm
+          curl -fsSL -o baseline.jar "$BASELINE_JAR"
+          ci/compare-jars.sh baseline.jar "target/opencv-${{ needs.version.outputs.pom }}.jar" ci/api-allowlist.txt
+      - uses: actions/upload-artifact@v7
+        with:
           name: dist
-          path: target/opencv*
+          path: target/opencv-*.jar
+          if-no-files-found: error
+      # Only for the test jobs below, so they do not each download it from Maven Central.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: baseline
+          path: baseline.jar
+          retention-days: 1
 
-
-
-
-  # Downloads the distribution jar that was built above and runs
-  # a short smoke test on it on many platforms and versions of
-  # Java. This is intended to ensure that the built jar
-  # runs on all of the supported targets.
+  # Loads the jar on every supported platform and checks the library was built like the published one.
   test:
-    needs: build_dist
+    needs: [version, build_dist]
     strategy:
+      fail-fast: false
       matrix:
-        os: [macos-11, windows-2019, ubuntu-20.04, ubuntu-22.04]
-        java: [8, 9, 10, 11, 12, 13, 14, 15]
-
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025]
+        java: [11, 17, 21, 25]
+        jdk_arch: [default]
+        include:
+          # 32-bit Windows. Temurin has no 32-bit JDK after Java 17.
+          - { os: windows-2025, java: 11, jdk_arch: x86 }
+          - { os: windows-2025, java: 17, jdk_arch: x86 }
     runs-on: ${{ matrix.os }}
-
     steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
+          distribution: temurin
           java-version: ${{ matrix.java }}
-
-      - name: Get Version Info
-        shell: bash
-        run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
-
-      - name: Download Distribution
-        uses: actions/download-artifact@v2
+          architecture: ${{ matrix.jdk_arch != 'default' && matrix.jdk_arch || '' }}
+      - uses: actions/download-artifact@v8
         with:
           name: dist
-
-      - name: Run Test
-        shell: bash
-        run: java -cp opencv-${{ env.POM_VERSION }}.jar nu.pattern.PrintVersion
-
-
-
-
-  publish:
-    if: github.event_name == 'push' && contains(github.ref, 'refs/tags/')
-    
-    needs: test
-
-    strategy:
-      matrix:
-        os: [ubuntu-20.04]
-        java: [8]
-
-    runs-on: ${{ matrix.os }}
-
-    steps:
-      - name: Checkout Repo
-        uses: actions/checkout@v2
-
-      - name: Setup JDK ${{ matrix.java }}
-        uses: actions/setup-java@v1
+      - uses: actions/download-artifact@v8
         with:
-          java-version: ${{ matrix.java }}
-          server-id: ossrh
-          server-username: OSSRH_USERNAME
-          server-password: OSSRH_PASSWORD
-          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+          name: baseline
+      - shell: bash
+        run: ci/smoke-test.sh "opencv-${{ needs.version.outputs.pom }}.jar" "${{ needs.version.outputs.opencv }}" baseline.jar
 
-      - name: Get Version Info
-        run: |
-          echo "POM_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.long -q -DforceStdout)" >> $GITHUB_ENV
-          echo "OPENCV_VERSION_SHORT=$(mvn build-helper:parse-version org.apache.maven.plugins:maven-help-plugin:3.2.0:evaluate -Dexpression=opencv.version.short -q -DforceStdout)" >> $GITHUB_ENV
+  # The same test on the oldest Ubuntu each Linux library is built for.
+  test_oldest_linux:
+    needs: [version, build_dist]
+    strategy:
+      fail-fast: false
+      matrix: *linux
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: baseline
+      - run: |
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/repo" -w /repo -e DEBIAN_FRONTEND=noninteractive \
+            ${{ matrix.image }} bash -euxc '
+              apt-get update -q
+              apt-get install -q -y --no-install-recommends openjdk-11-jdk-headless
+              ci/smoke-test.sh opencv-${{ needs.version.outputs.pom }}.jar ${{ needs.version.outputs.opencv }} baseline.jar'
 
-      - name: Download Libraries
-        uses: actions/download-artifact@v2
-
-      - name: Copy Binaries
-        run: |
-          cp macos-11/bin/opencv-${{ env.OPENCV_VERSION_SHORT }}.jar upstream
-          cp macos-11/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib src/main/resources/nu/pattern/opencv/osx/x86_64
-          cp macos-aarch64/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.dylib src/main/resources/nu/pattern/opencv/osx/ARMv8
-          cp ubuntu-20.04/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/x86_64
-          cp ubuntu-18.04-arm/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/ARMv7
-          cp ubuntu-18.04-arm64/lib/libopencv_java${{ env.OPENCV_VERSION_SHORT }}.so src/main/resources/nu/pattern/opencv/linux/ARMv8
-          cp windows-2016/x86/opencv_java${{ env.OPENCV_VERSION_SHORT }}.dll src/main/resources/nu/pattern/opencv/windows/x86_32
-          cp windows-2016/x64/opencv_java${{ env.OPENCV_VERSION_SHORT }}.dll src/main/resources/nu/pattern/opencv/windows/x86_64
-
-      - name: Publish to Apache Maven Central
-        run: mvn -B -e clean deploy -P release-sign-artifacts
+  # Pushing a tag such as v4.14.0-0 attaches the tested jars to a GitHub release.
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [test, test_oldest_linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+      - run: gh release create "$GITHUB_REF_NAME" opencv-*.jar --repo "$GITHUB_REPOSITORY" --generate-notes
         env:
-          OSSRH_USERNAME: ${{ secrets.OSSRH_USERNAME }}
-          OSSRH_PASSWORD: ${{ secrets.OSSRH_PASSWORD }}
-          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
-
-
-
-
+          GH_TOKEN: ${{ github.token }}

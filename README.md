@@ -62,6 +62,17 @@ OpenPnP's OpenCV package is added to your project as any other dependency.
 
 A list of all published versions can be found at https://mvnrepository.com/artifact/org.openpnp/opencv.
 
+Versions after `4.9.0-0` are not on Maven Central. Download the jar from the [releases page](../../releases) and install it into your local Maven repository:
+
+```
+mvn install:install-file -Dfile=opencv-4.14.0-0.jar -DgroupId=org.openpnp -DartifactId=opencv -Dversion=4.14.0-0 -Dpackaging=jar
+```
+
+### Requirements
+
+- **Java 11 or newer.** OpenCV's Java bindings now release native memory with `java.lang.ref.Cleaner` instead of `finalize()`. `4.9.0-0` is the last version that runs on Java 8.
+- On Java 24 and newer the JVM prints a warning when this package loads its native library. Start the JVM with `--enable-native-access=ALL-UNNAMED` to allow native access without the warning.
+
 ### API
 
 Typically, using the upstream [OpenCV Java bindings involves loading the native library](http://docs.opencv.org/doc/tutorials/introduction/desktop_java/java_dev_intro.html#java-sample-with-ant) as follows:
@@ -130,4 +141,8 @@ consider [sponsoring me](https://github.com/sponsors/vonnieda).
 
 ## Builds
 
-Builds are automatically created and published to Maven Central by Github Actions triggered by new tags. Builds are also created for branches and pull requests, and the artifacts can be downloaded from the Actions tab. These are not automatically released to Maven Central.
+GitHub Actions builds the jar for pull requests and for the main branches; download it from the `dist` artifact of a run on the Actions tab. Pushing a tag such as `v4.14.0-0` attaches the jar to a GitHub release. Nothing is published to Maven Central.
+
+The OpenCV version that gets built is taken from the version in `pom.xml`: `4.14.0-0` builds OpenCV 4.14.0.
+
+Every build is compared with the published `4.9.0-0` jar (see [`ci/`](ci)). The build fails if a native library needs a newer glibc, libstdc++ or macOS than before, links against additional system libraries, lacks a function the Java classes call, was built without a module or codec it used to have, or if a public class or method has disappeared. Differences that were looked at and accepted are listed in `ci/api-allowlist.txt` and `ci/config-allowlist.txt`.

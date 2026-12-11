@@ -1,0 +1,9 @@
+# Public API of 4.9.0-0 that newer builds are allowed to lack. One line each, exactly as
+# ci/compare-jars.sh prints it. Lines starting with # are notes.
+
+# The field moved to Mat's new superclass CleanableMat. Code that reads mat.nativeObj still compiles and links.
+org.opencv.core.Mat ::  public final long nativeObj;
+
+# The constructor gained an "int datalayout" argument before borderValue. Callers of this six-argument
+# form have to add it; Dnn.DNN_LAYOUT_NCHW is the value OpenCV used before.
+org.opencv.dnn.Image2BlobParams ::  public org.opencv.dnn.Image2BlobParams(org.opencv.core.Scalar, org.opencv.core.Size, org.opencv.core.Scalar, boolean, int, org.opencv.core.Scalar);
