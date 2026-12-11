@@ -13,7 +13,7 @@ import org.opencv.core.MatOfPoint;
 import org.opencv.core.MatOfRect;
 import org.opencv.core.Point;
 import org.opencv.core.Scalar;
-import org.opencv.features2d.MSER;
+import org.opencv.features.MSER;
 import org.opencv.imgproc.Imgproc;
 
 @RunWith(JUnit4.class)

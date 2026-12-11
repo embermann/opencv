@@ -2,7 +2,7 @@
 
 The Java bindings of [OpenCV](https://opencv.org) and its native libraries for seven platforms, in one jar. Add the jar as a Maven dependency and call one method to load the library: nothing has to be installed on the machine that runs your application.
 
-This repository continues [openpnp/opencv](https://github.com/openpnp/opencv), whose last release is OpenCV 4.9.0. The Java packages, `org.opencv` and `nu.pattern`, are unchanged, so moving from that package to this one is a change of the Maven group ID.
+This repository continues [openpnp/opencv](https://github.com/openpnp/opencv), whose last release is OpenCV 4.9.0. The loader, `nu.pattern.OpenCV`, is unchanged. The `org.opencv` classes are OpenCV's own: version 5 of this package brings OpenCV 5, which moved and removed some of them (see [Coming from 4.x](#coming-from-4x)).
 
 ## Usage
 
@@ -12,7 +12,7 @@ This repository continues [openpnp/opencv](https://github.com/openpnp/opencv), w
 <dependency>
   <groupId>io.github.embermann</groupId>
   <artifactId>opencv</artifactId>
-  <version>4.14.0-1</version>
+  <version>5.1.0-0</version>
 </dependency>
 ```
 
@@ -31,6 +31,21 @@ A version has the form `x.y.z-s`: `x.y.z` is the OpenCV version and `s` is the b
 ### Coming from `org.openpnp:opencv`
 
 Change the group ID and the version in your dependency. If another dependency of your project still brings in `org.openpnp:opencv`, exclude it there: both jars contain the same classes.
+
+### Coming from 4.x
+
+OpenCV 5 is not a drop-in replacement for OpenCV 4. OpenCV's [migration guide](https://github.com/opencv/opencv/wiki/OpenCV-4-to-5-migration) describes every change; for Java code these are the ones that stop it from compiling:
+
+| OpenCV 4 | OpenCV 5 |
+|---|---|
+| `org.opencv.features2d` | `org.opencv.features` (`Features2d` is now `Features`) |
+| `org.opencv.calib3d` | `org.opencv.geometry` (`Geometry`), `org.opencv.calib` (`Calib`) and `org.opencv.stereo` |
+| Shape functions of `Imgproc`: `convexHull`, `minAreaRect`, `boundingRect`, `contourArea`, `approxPolyDP`, `fitEllipse`, `getRotationMatrix2D`, `getPerspectiveTransform`, ... | `Geometry`, with the same arguments |
+| `Imgproc.goodFeaturesToTrack` | `Features.goodFeaturesToTrack` |
+| `org.opencv.ml`, `CascadeClassifier`, `HOGDescriptor`, `AKAZE`, `BRISK`, `KAZE`, `AgastFeatureDetector`, the bag-of-words classes, `TrackerGOTURN` | Not in this package. OpenCV moved them to its contrib repository, which is not built here. |
+| `Dnn.readNetFromCaffe`, `readNetFromDarknet`, `readNetFromTensorflow`, `readNetFromTorch` | Removed by OpenCV. Convert the model to ONNX. |
+
+`ci/api-allowlist.txt` lists every public class and member of `4.14.0-1` that `5.1.0-0` no longer has. `4.14.0-1` is the last version with the OpenCV 4 API.
 
 ### Requirements
 
@@ -67,14 +82,14 @@ It's recommended developers using any JNI library read further:
 | OS | Architecture | Built for |
 |---|---|---|
 | Linux | x86_64 | glibc 2.29 or newer |
-| Linux | ARMv8 (arm64, aarch64) | glibc 2.27 or newer |
-| Linux | ARMv7 (arm) | glibc 2.27 or newer |
+| Linux | ARMv8 (arm64, aarch64) | glibc 2.29 or newer |
+| Linux | ARMv7 (arm) | glibc 2.29 or newer |
 | macOS | Intel | macOS 11 or newer |
 | macOS | Apple silicon (arm64) | macOS 11 or newer |
 | Windows | x86_64 | |
 | Windows | x86_32 | |
 
-The Windows libraries are OpenCV's own release builds. CI loads each library on Java 11 to 25 (32-bit Windows: 11 and 17), on Ubuntu 18.04 to 24.04, macOS 15 and Windows Server 2025. The Apple-silicon library is the exception for now: CI builds and inspects it but does not load it, because GitHub's Apple-silicon runners are often unavailable.
+The Windows libraries are OpenCV's own release builds. CI loads each library on Java 11 to 25 (32-bit Windows: 11 and 17), on Ubuntu 20.04 to 24.04, macOS 15 and Windows Server 2025. The Apple-silicon library is the exception for now: CI builds and inspects it but does not load it, because GitHub's Apple-silicon runners are often unavailable.
 
 ## Debugging
 
@@ -84,9 +99,9 @@ The Windows libraries are OpenCV's own release builds. CI loads each library on 
 
 GitHub Actions builds the native libraries, packages the jar and tests it on the platforms above, for each pull request and for each push to `develop`. The jar is in the `dist` artifact of the run.
 
-The OpenCV version that gets built is taken from the version in `pom.xml`: `4.14.0-1` builds OpenCV 4.14.0.
+The OpenCV version that gets built is taken from the version in `pom.xml`: `5.1.0-0` builds OpenCV 5.1.0.
 
-Every build is compared with `org.openpnp:opencv:4.9.0-0` (see [`ci/`](ci)). The build fails if a native library needs a newer glibc, libstdc++ or macOS than before, links against additional system libraries, lacks a function the Java classes call, was built without a module or codec it used to have, or if a public class or method has disappeared. Differences that were looked at and accepted are listed in `ci/api-allowlist.txt` and `ci/config-allowlist.txt`.
+Every build is compared with the previous release, `4.14.0-1` (see [`ci/`](ci)). The build fails if a native library needs a newer glibc, libstdc++ or macOS than before, links against additional system libraries, lacks a function the Java classes call, was built without a module or codec it used to have, or if a public class or method has disappeared. Differences that were looked at and accepted are listed in `ci/api-allowlist.txt` and `ci/config-allowlist.txt`.
 
 To release a version:
 

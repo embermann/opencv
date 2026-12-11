@@ -20,8 +20,10 @@ permissions:
   contents: read
 
 env:
-  # The release every build is compared with.
-  BASELINE_JAR: https://repo1.maven.org/maven2/org/openpnp/opencv/4.9.0-0/opencv-4.9.0-0.jar
+  # The release every build is compared with: the last one before OpenCV 5. What OpenCV 5 changed
+  # is accepted line by line in ci/*-allowlist.txt. Once 5.1.0-0 is released, point this at it and
+  # empty both lists.
+  BASELINE_JAR: https://github.com/embermann/opencv/releases/download/v4.14.0-1/opencv-4.14.0-1.jar
 
 jobs:
   version:
@@ -51,8 +53,8 @@ jobs:
           key: native-v1-osx-ARMv8-${{ steps.read.outputs.opencv }}-${{ hashFiles('ci/build-opencv.sh') }}
           lookup-only: true
 
-  # Each library is built inside the oldest Ubuntu it has to load on, the same Ubuntu versions
-  # the 4.9.0-0 libraries were built on, so the glibc it needs does not move.
+  # Each library is built inside the oldest Ubuntu it has to load on, so the glibc it needs does
+  # not move. OpenCV 5 needs C++17 and CMake 3.13, which Ubuntu 18.04 (GCC 7, CMake 3.10) lacks.
   build_linux:
     needs: version
     strategy:
@@ -60,10 +62,9 @@ jobs:
       matrix: &linux
         include:
           - { arch: x86_64, runner: ubuntu-24.04,     platform: linux/amd64,  image: 'ubuntu:20.04' }
-          # KleidiCV (ARM64 acceleration, new since 4.9.0) needs CMake 3.16; Ubuntu 18.04 has 3.10.
-          - { arch: ARMv8,  runner: ubuntu-24.04-arm, platform: linux/arm64,  image: 'ubuntu:18.04', cmake_args: '-D WITH_KLEIDICV=OFF' }
+          - { arch: ARMv8,  runner: ubuntu-24.04-arm, platform: linux/arm64,  image: 'ubuntu:20.04' }
           # linux32 makes the 64-bit runner report a 32-bit ARM machine to CMake.
-          - { arch: ARMv7,  runner: ubuntu-24.04-arm, platform: linux/arm/v7, image: 'ubuntu:18.04', wrap: linux32 }
+          - { arch: ARMv7,  runner: ubuntu-24.04-arm, platform: linux/arm/v7, image: 'ubuntu:20.04', wrap: linux32 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -109,7 +110,7 @@ jobs:
           distribution: temurin
           java-version: 11
       # Without a deployment target the library would only load on the runner's macOS or newer.
-      # The 4.9.0-0 libraries need macOS 11.7 (Intel) and 13.0 (Apple silicon): do not go above those.
+      # The 4.14.0-1 libraries need macOS 11.0: do not go above that.
       - name: Build OpenCV
         if: steps.cache.outputs.cache-hit != 'true'
         run: |

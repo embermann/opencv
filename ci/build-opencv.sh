@@ -37,10 +37,8 @@ cmake \
   -D BUILD_EXAMPLES=OFF \
   -D BUILD_DOCS=OFF \
   -D BUILD_PACKAGE=OFF \
-  -D BUILD_opencv_python2=OFF \
   -D BUILD_opencv_python3=OFF \
   -D BUILD_opencv_apps=OFF \
-  -D BUILD_opencv_gapi=OFF \
   "$@" \
   "../opencv-$version"
 make -j"$(getconf _NPROCESSORS_ONLN)"
