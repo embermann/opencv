@@ -10,9 +10,7 @@
 
 # Code Contributions and Pull Requests
 
-Before starting work on a pull request, please read: https://github.com/openpnp/openpnp/wiki/Developers-Guide#contributing
-
-Summary of guidelines:
+Guidelines:
 
 * One pull request per issue, bug or feature.
 * Describe the change in detail and why it is needed.
