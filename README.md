@@ -74,7 +74,7 @@ It's recommended developers using any JNI library read further:
 | Windows | x86_64 | |
 | Windows | x86_32 | |
 
-The Windows libraries are OpenCV's own release builds. CI loads each library on Java 11 to 25 (32-bit Windows: 11 and 17), on Ubuntu 18.04 to 24.04, macOS 15 and Windows Server 2025.
+The Windows libraries are OpenCV's own release builds. CI loads each library on Java 11 to 25 (32-bit Windows: 11 and 17), on Ubuntu 18.04 to 24.04, macOS 15 and Windows Server 2025. The Apple-silicon library is the exception for now: CI builds and inspects it but does not load it, because GitHub's Apple-silicon runners are often unavailable.
 
 ## Debugging
 
@@ -82,7 +82,7 @@ The Windows libraries are OpenCV's own release builds. CI loads each library on 
 
 ## Building and releasing
 
-GitHub Actions builds the native libraries, packages the jar and tests it on every supported platform, for each pull request and for each push to `develop`. The jar is in the `dist` artifact of the run.
+GitHub Actions builds the native libraries, packages the jar and tests it on the platforms above, for each pull request and for each push to `develop`. The jar is in the `dist` artifact of the run.
 
 The OpenCV version that gets built is taken from the version in `pom.xml`: `4.14.0-1` builds OpenCV 4.14.0.
 
