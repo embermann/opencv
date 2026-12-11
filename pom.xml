@@ -38,6 +38,11 @@
     <developerConnection>scm:git:ssh://git@github.com/embermann/opencv.git</developerConnection>
   </scm>
 
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/embermann/opencv/issues</url>
+  </issueManagement>
+
   <developers>
     <developer>
       <id>embermann</id>
