@@ -1,7 +1,7 @@
 # Builds the native library for every platform, packages all of them into one jar, and compares
 # that jar with the last published release before it is offered for download.
 #
-# The OpenCV version comes from the version in pom.xml: 4.9.0-0 builds OpenCV 4.9.0.
+# The OpenCV version comes from the version in pom.xml: 4.14.0-0 builds OpenCV 4.14.0.
 
 name: Build OpenPnP OpenCV Distribution
 
@@ -27,8 +27,8 @@ jobs:
   version:
     runs-on: ubuntu-24.04
     outputs:
-      pom: ${{ steps.read.outputs.pom }}        # e.g. 4.9.0-0
-      opencv: ${{ steps.read.outputs.opencv }}  # e.g. 4.9.0
+      pom: ${{ steps.read.outputs.pom }}        # e.g. 4.14.0-0
+      opencv: ${{ steps.read.outputs.opencv }}  # e.g. 4.14.0
     steps:
       - uses: actions/checkout@v7
       - id: read
@@ -46,13 +46,14 @@ jobs:
       matrix: &linux
         include:
           - { arch: x86_64, runner: ubuntu-24.04,     platform: linux/amd64,  image: 'ubuntu:20.04' }
-          - { arch: ARMv8,  runner: ubuntu-24.04-arm, platform: linux/arm64,  image: 'ubuntu:18.04' }
+          # KleidiCV (ARM64 acceleration, new since 4.9.0) needs CMake 3.16; Ubuntu 18.04 has 3.10.
+          - { arch: ARMv8,  runner: ubuntu-24.04-arm, platform: linux/arm64,  image: 'ubuntu:18.04', cmake_args: '-D WITH_KLEIDICV=OFF' }
           # linux32 makes the 64-bit runner report a 32-bit ARM machine to CMake.
           - { arch: ARMv7,  runner: ubuntu-24.04-arm, platform: linux/arm/v7, image: 'ubuntu:18.04', wrap: linux32 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
-      # shortcut: the key does not cover the packages installed below, bump v1 when they change.
+      # shortcut: the key does not cover the packages or CMake arguments in this file, bump v1 when they change.
       - uses: actions/cache@v6
         id: cache
         with:
@@ -65,7 +66,7 @@ jobs:
             ${{ matrix.image }} ${{ matrix.wrap }} bash -euxc '
               apt-get update -q
               apt-get install -q -y --no-install-recommends build-essential cmake curl ca-certificates ant python3 default-jdk
-              ci/build-opencv.sh ${{ needs.version.outputs.opencv }} out'
+              ci/build-opencv.sh ${{ needs.version.outputs.opencv }} out ${{ matrix.cmake_args }}'
       - uses: actions/upload-artifact@v7
         with:
           name: native-linux-${{ matrix.arch }}
@@ -81,9 +82,6 @@ jobs:
           - { arch: x86_64, runner: macos-15-intel }
           - { arch: ARMv8,  runner: macos-15, cmake_args: '-D CMAKE_APPLE_SILICON_PROCESSOR=arm64 -D CMAKE_CXX_STANDARD=17' }
     runs-on: ${{ matrix.runner }}
-    env:
-      # OpenCV 4.9.0 bundles zlib 1.3, which Xcode 16.3 and later cannot compile.
-      DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -103,7 +101,7 @@ jobs:
         run: |
           command -v ant || brew install ant
           ci/build-opencv.sh ${{ needs.version.outputs.opencv }} out \
-            -D CMAKE_OSX_DEPLOYMENT_TARGET=11.0 -D CMAKE_POLICY_VERSION_MINIMUM=3.5 ${{ matrix.cmake_args }}
+            -D CMAKE_OSX_DEPLOYMENT_TARGET=11.0 ${{ matrix.cmake_args }}
       - uses: actions/upload-artifact@v7
         with:
           name: native-osx-${{ matrix.arch }}
@@ -145,7 +143,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -q -y llvm
           curl -fsSL -o baseline.jar "$BASELINE_JAR"
-          ci/compare-jars.sh baseline.jar "target/opencv-${{ needs.version.outputs.pom }}.jar"
+          ci/compare-jars.sh baseline.jar "target/opencv-${{ needs.version.outputs.pom }}.jar" ci/api-allowlist.txt
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -210,7 +208,7 @@ jobs:
               apt-get install -q -y --no-install-recommends openjdk-11-jdk-headless
               ci/smoke-test.sh opencv-${{ needs.version.outputs.pom }}.jar ${{ needs.version.outputs.opencv }} baseline.jar'
 
-  # Pushing a tag such as v4.9.0-0 attaches the tested jars to a GitHub release.
+  # Pushing a tag such as v4.14.0-0 attaches the tested jars to a GitHub release.
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [test, test_oldest_linux]
