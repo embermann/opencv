@@ -20,17 +20,6 @@
 
   <profiles>
     <profile>
-      <id>jdk-8</id>
-      <activation>
-        <jdk>1.8</jdk>
-      </activation>
-      <properties>
-        <!-- OpenCV's Javadocs fail DocLint tests. See http://stackoverflow.com/a/16743137 for tip. -->
-        <javadoc.parameters>-Xdoclint:none</javadoc.parameters>
-      </properties>
-    </profile>
-
-    <profile>
       <id>release-sign-artifacts</id>
       <activation>
         <property>
@@ -43,7 +32,7 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-gpg-plugin</artifactId>
-            <version>1.6</version>
+            <version>3.2.8</version>
             <executions>
               <execution>
                 <id>sign-artifacts</id>
@@ -110,19 +99,12 @@
     </developer>
   </developers>
 
-	<distributionManagement>
-	  <snapshotRepository>
-	    <id>ossrh</id>
-	    <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-	  </snapshotRepository>
-	</distributionManagement>
-
   <build>
     <plugins>
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>build-helper-maven-plugin</artifactId>
-        <version>3.2.0</version>
+        <version>3.9.0</version>
         <executions>
           <execution>
             <id>parse-version</id>
@@ -130,24 +112,25 @@
               <goal>parse-version</goal>
             </goals>
           </execution>
+          <execution>
+            <id>add-upstream-sources</id>
+            <phase>prepare-package</phase>
+            <goals>
+              <goal>add-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>${project.build.directory}/upstream-sources</source>
+              </sources>
+            </configuration>
+          </execution>
         </executions>
       </plugin>    
-
-	    <plugin>
-	      <groupId>org.sonatype.plugins</groupId>
-	      <artifactId>nexus-staging-maven-plugin</artifactId>
-	      <version>1.6.7</version>
-	      <extensions>true</extensions>
-	      <configuration>
-	        <serverId>ossrh</serverId>
-	        <nexusUrl>https://oss.sonatype.org/</nexusUrl>
-	        <autoReleaseAfterClose>true</autoReleaseAfterClose>
-	      </configuration>
-	    </plugin>
 
       <plugin>
         <groupId>org.apache.felix</groupId>
         <artifactId>maven-bundle-plugin</artifactId>
+        <version>6.2.0</version>
         <extensions>true</extensions>
         <configuration>
           <instructions>
@@ -160,21 +143,21 @@
 
       <plugin>
         <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
         <configuration>
-          <source>1.7</source>
-          <target>1.7</target>
+          <release>11</release>
         </configuration>
       </plugin>
 
       <!-- Extracts the compiled Java classes and sources built by the OpenCV project. Avoids any manual process which may introduce errors. -->
       <plugin>
         <artifactId>maven-antrun-plugin</artifactId>
-        <version>1.3</version>
+        <version>3.2.0</version>
         <executions>
           <execution>
             <phase>generate-sources</phase>
             <configuration>
-              <tasks>
+              <target>
                 <echo>Extracting Java classes.</echo>
                 <unjar src="${project.basedir}/upstream/opencv-${opencv.version.short}.jar" dest="${project.build.directory}/classes">
                   <patternset>
@@ -188,7 +171,7 @@
                     <include name="**/*.java"/>
                   </patternset>
                 </unjar>
-              </tasks>
+              </target>
             </configuration>
             <goals>
               <goal>run</goal>
@@ -198,30 +181,12 @@
       </plugin>
 
       <!-- The upstream sources should be included in the source JAR, but not the binary JAR. Ensure upstream-sources is added after the compile phase and before package. -->
-      <plugin>
-        <groupId>org.codehaus.mojo</groupId>
-        <artifactId>build-helper-maven-plugin</artifactId>
-        <version>1.8</version>
-        <executions>
-          <execution>
-            <phase>prepare-package</phase>
-            <goals>
-              <goal>add-source</goal>
-            </goals>
-            <configuration>
-              <sources>
-                <source>${project.build.directory}/upstream-sources</source>
-              </sources>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
 
       <!-- Package local and upstream sources. -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-source-plugin</artifactId>
-        <version>2.2.1</version>
+        <version>3.4.0</version>
         <executions>
           <execution>
             <goals>
@@ -233,14 +198,11 @@
 
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>2.12.4</version>
+        <version>3.6.1</version>
         <configuration>
-          <systemProperties>
-            <property>
-              <name>java.util.logging.config.file</name>
-              <value>${project.build.directory}/test-classes/logging.properties</value>
-            </property>
-          </systemProperties>
+          <systemPropertyVariables>
+            <java.util.logging.config.file>${project.build.directory}/test-classes/logging.properties</java.util.logging.config.file>
+          </systemPropertyVariables>
           <properties>
             <!-- Bootstrap the test classes with the extracted library, if applicable. -->
             <property>
@@ -260,7 +222,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-javadoc-plugin</artifactId>
-        <version>2.9.1</version>
+        <version>3.12.0</version>
         <executions>
           <execution>
             <id>attach-javadocs</id>
@@ -270,11 +232,8 @@
           </execution>
         </executions>
         <configuration>
-          <links>
-            <link>http://docs.opencv.org/java/</link>
-            <link>http://docs.oracle.com/javase/8/docs/api/</link>
-          </links>
-          <additionalparam>${javadoc.parameters}</additionalparam>
+          <!-- OpenCV's generated Javadoc does not pass DocLint. -->
+          <doclint>none</doclint>
         </configuration>
       </plugin>
     </plugins>
@@ -317,7 +276,7 @@
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>
-      <version>4.11</version>
+      <version>4.13.2</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
