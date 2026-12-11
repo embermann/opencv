@@ -1,0 +1,2 @@
+# Windows CI runs these with bash, which cannot read CRLF line endings.
+*.sh text eol=lf
